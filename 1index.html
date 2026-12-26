@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Scout Basket Pubblica</title>
+<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;flex-direction:column;font:14px -apple-system,system-ui,sans-serif;background:#000;color:#fff}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:#1c1c1e}
+#ctl,#login{display:flex;flex-wrap:wrap;gap:6px;align-items:center}input,button{font:inherit;border:0;border-radius:10px;padding:8px 12px}input{background:#2c2c2e;color:#fff;width:10em}button{background:#3a3a3c;color:#fff;font-weight:600}button:focus-visible{outline:2px solid #0a84ff}
+#go,#in{background:#0a84ff}#go.on{background:#ff453a}#st{color:#98989f;font-size:12px;width:100%}#st:empty{display:none}iframe{flex:1;border:0;width:100%;background:#fff}[hidden]{display:none!important}</style></head><body>
+<div id="bar"><span id="login"><input id="em" type="email" placeholder="Email"> <input id="pw" type="password" placeholder="Password"> <button id="in">Accedi</button></span>
+<span id="ctl" hidden><button id="go">Vai in diretta</button> <button id="end">Finale</button> <button id="nw">Nuova</button> <label><input type="checkbox" id="nm" style="width:auto"> Nomi</label> <button id="sh">Condividi link</button> <button id="out">Esci</button></span><span id="st"></span></div>
+<iframe src="index.html"></iframe>
+<script src="config.js"></script><script>
+const C=window.SB_CONFIG,$=i=>document.getElementById(i),LS=localStorage;
+let tok='',exp=0,live=false,final=false,last='',busy=false,gid=LS.getItem('sb_pub_id')||'g'+Date.now();LS.setItem('sb_pub_id',gid);
+const say=t=>$('st').textContent=t;
+async function auth(url,body){const r=await fetch(url+'?key='+C.apiKey,{method:'POST',body}),j=await r.json();if(!r.ok)throw Error(j.error.message);
+tok=j.idToken||j.id_token;exp=Date.now()+3300000;LS.setItem('sb_pub_rt',j.refreshToken||j.refresh_token);$('login').hidden=true;$('ctl').hidden=false}
+const refresh=()=>auth('https://securetoken.googleapis.com/v1/token',new URLSearchParams({grant_type:'refresh_token',refresh_token:LS.getItem('sb_pub_rt')}));
+$('in').onclick=()=>auth('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',JSON.stringify({email:$('em').value,password:$('pw').value,returnSecureToken:true})).then(()=>say('')).catch(e=>say('Accesso non riuscito: '+e.message));
+const COL={Giallo:'#facc15',Blu:'#2563eb',Rosso:'#dc2626',Verde:'#16a34a',Nero:'#52525b',Bianco:'#e5e7eb',Arancione:'#f97316',Viola:'#7c3aed'};
+function snap(){const d=JSON.parse(LS.getItem('sbpro1')||'null');if(!d)return null;
+const team=k=>{const t=d.S[k],tot={},q={};const players=t.roster.filter(p=>p.ev.length||p.number).map(p=>{const s={};p.ev.forEach(e=>{s[e.k]=(s[e.k]||0)+1;tot[e.k]=(tot[e.k]||0)+1;const g={p1:1,p2:2,p3:3}[e.k];if(g)q[e.q]=(q[e.q]||0)+g});
+return{n:p.number||'',nm:$('nm').checked?p.name:'',s}});const m=/^c:(#\w{6})/.exec(t.theme);return{name:t.name,color:m?m[1]:COL[t.theme]||'#8e8e93',q,tot,players}};
+const meta=d.meta||{};return{comp:meta['meta-camp']||'Partite',date:meta['meta-data']||'',period:d.cur,final,home:team('casa'),away:team('ospiti'),
+plays:(d.LOG||[]).filter(l=>!l.c&&l.gain).slice(-40).map(l=>({q:l.q,t:l.t,n:l.num||'',g:l.gain,sc:l.sc}))}}
+async function send(force){if(!live||busy)return;const s=snap();if(!s)return say('Nessun dato ancora');const body=JSON.stringify(s);if(body===last&&!force)return;busy=true;
+try{if(Date.now()>exp)await refresh();const r=await fetch(C.db+'/games/'+gid+'.json?auth='+tok,{method:'PUT',body:JSON.stringify({...s,updated:Date.now()})});if(!r.ok)throw Error(r.status);last=body;say('Pubblicato '+new Date().toLocaleTimeString('it-IT'));if(final){live=false;paint()}}
+catch(e){say('Non inviato, riprovo ('+e.message+')')}busy=false}
+const paint=()=>{$('go').className=live?'on':'';$('go').textContent=live?'In diretta (ferma)':'Vai in diretta'};
+$('go').onclick=()=>{if(!live&&final&&!confirm('La gara è chiusa. Riaprirla?'))return;live=!live;final=false;last='';paint();send()};
+$('end').onclick=()=>{if(!confirm('Chiudere la gara come Finale?'))return;live=final=true;send(true)};
+$('nw').onclick=()=>{if(!confirm('Iniziare una nuova gara?'))return;gid='g'+Date.now();LS.setItem('sb_pub_id',gid);live=final=false;last='';paint();say('Nuova gara: azzera i dati, poi vai in diretta')};
+$('nm').checked=LS.getItem('sb_pub_nm')==='1';
+$('nm').onchange=()=>{LS.setItem('sb_pub_nm',$('nm').checked?'1':'0');send()};
+$('sh').onclick=async()=>{const url=new URL('live.html',location.href).href;try{if(navigator.share)await navigator.share({title:'Partita in diretta',url});else{await navigator.clipboard.writeText(url);say('Link copiato')}}catch(e){if(e.name!=='AbortError')say(url)}};
+$('out').onclick=()=>{if(!confirm('Uscire? La diretta si ferma.'))return;LS.removeItem('sb_pub_rt');location.reload()};
+setInterval(send,1500);
+if(!C.db)say('Compila config.js');else if(LS.getItem('sb_pub_rt'))refresh().catch(()=>say('Accedi di nuovo'));
+</script></body></html>
